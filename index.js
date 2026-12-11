@@ -6,7 +6,24 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = __dirname;
+
+// Load .env for local development (Vercel injects environment variables itself).
+const envFile = path.join(ROOT, ".env");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^(['"])(.*)\1$/, "$2");
+  }
+}
+
 const PORT = process.env.PORT || 3002;
+
+// API routes: the same handlers Vercel runs as serverless functions from /api.
+const API = {
+  "/api/select": require("./api/select"),
+  "/api/assistant": require("./api/assistant"),
+  "/api/catalogue": require("./api/catalogue"),
+};
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -44,6 +61,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(400);
     return res.end("Bad request");
   }
+
+  const api = API[urlPath.replace(/\/$/, "")];
+  if (api) return api(req, res);
+
+  // Never serve dotfiles (.env, .git), dependencies or build tooling
+  if (/(^|\/)\./.test(urlPath) || /^\/(node_modules|tools|lib|api)(\/|$)/.test(urlPath)) return send404(res);
 
   // Resolve inside ROOT only (blocks ../ path traversal)
   let filePath = path.normalize(path.join(ROOT, urlPath));

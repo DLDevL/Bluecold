@@ -1,0 +1,7 @@
+# Not needed at runtime on Vercel
+tools/
+tests/
+start-server.bat
+.env
+.env.local
+data/catalogue/r404a-extracted.json

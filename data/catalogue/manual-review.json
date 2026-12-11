@@ -1,0 +1,32 @@
+{
+  "_comment": "Human decisions after visually inspecting the PDF pages for entries flagged by tools/build_dataset.js. A decision with scope 'unit' holds back every record of that unit. To release a unit after confirming its data with BLUECOLD engineering, remove its decision here and re-run: node tools/build_dataset.js",
+  "decisions": [
+    {
+      "id": "R135/4JE-22Y#p9-1",
+      "scope": "unit",
+      "field": "power_input_kw / condensing_sdt_c",
+      "reason": "Rows appear shifted in the catalogue: the Power Input row holds values of 42.7-54.2 that look like condensing temperatures, and the Condensing SDT row repeats 408 (the unit's weight in kg). Power input for this unit is effectively missing."
+    },
+    {
+      "id": "R270/S6F-30.2Y#p11-1",
+      "scope": "unit",
+      "field": "power_input_kw / condensing_sdt_c",
+      "reason": "Rows appear shifted in the catalogue: the Condensing SDT row repeats 667 (the unit's weight in kg), the Power Input row holds 36.9-52.1 (condensing-temperature-like values), and capacity rises with ambient temperature."
+    },
+    {
+      "id": "R104/S4T-5.2Y#p11-2",
+      "scope": "unit",
+      "field": "model",
+      "reason": "Second unit printed with model number R104/S4T-5.2Y, but with about 4x the capacity of the first, 565 kg and 2500 mm length. The model number for this unit is probably misprinted."
+    }
+  ],
+  "notes": {
+    "R404/6HE-35Y": "Model number is printed as \"R404/6HE -35Y\" (with a space) in the catalogue.",
+    "R135/ZFI68KQE": "Suction connection printed as 52mm (2 1/8\"); elsewhere in the catalogue 2 1/8\" is listed as 54mm."
+  },
+  "page_notes": {
+    "11": "Page 11 lists SST -30 to -45 °C only. Its compressor codes (S4T-5.2Y, S4N-8.2Y, S4G-12.2Y, S6J-16.2Y, S6H-20.2Y, S6F-30.2Y) follow Bitzer two-stage compressor naming although the page heading says single stage; confirm with BLUECOLD.",
+    "12": "Pages 12-13 give data at 30 °C and 41 °C ambient only, with Condensing SDT printed as fixed 40 / 50 °C rating points. The compressor codes (ZF..KQE) follow Copeland scroll naming although the page heading says Bitzer; confirm with BLUECOLD.",
+    "13": "Pages 12-13 give data at 30 °C and 41 °C ambient only, with Condensing SDT printed as fixed 40 / 50 °C rating points. The compressor codes (ZF..KQE / ZFI..KQE) follow Copeland scroll naming although the page heading says Bitzer; confirm with BLUECOLD."
+  }
+}
