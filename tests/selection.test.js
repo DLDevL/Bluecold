@@ -269,3 +269,25 @@ test("the browser gets a short list of rejected models, with counts", async () =
   assert.equal(c.rejected_counts.insufficient_capacity, r.rejected.length);
   assert.equal(c.qualifying_count, r.qualifying.length);
 });
+
+test("power input and SDT limits are checked at the operating conditions", async () => {
+  const job = { capacity_kw: 6, sst_c: -10, ambient_c: 38 };
+  const all = (await select("air_cooled", job)).qualifying;
+  for (const [key, field] of [["max_power_kw", "power_kw"], ["max_sdt_c", "sdt_c"]]) {
+    const values = all.map((c) => c.performance[field]).sort((a, b) => a - b);
+    for (const limit of [values[0], values[Math.floor(values.length / 2)]]) {
+      const r = await select("air_cooled", { ...job, [key]: limit });
+      const expected = all.filter((c) => c.performance[field] <= limit);
+      assert.deepEqual(r.qualifying.map((c) => c.id), expected.map((c) => c.id), `${key} ${limit}`);
+      assert.equal(r.recommended.id, expected[0].id);
+    }
+    const none = await select("air_cooled", { ...job, [key]: 0.5 });
+    assert.equal(none.status, "no_match");
+    const hint = none.no_match_reasons.find((x) => x.code === "limit_too_low");
+    assert.ok(hint.message.includes(`${values[0]} `), hint.message); // the lowest limit that works
+  }
+  const fans = await select("ammonia_evaporator", { capacity_kw: 50, max_power_kw: 2 });
+  assert.ok(fans.qualifying.length && fans.qualifying.every((c) => c.performance.total_fan_power_kw <= 2));
+  const water = await select("water_cooled", { capacity_kw: 20, sst_c: -10, max_sdt_c: 45 });
+  assert.ok(water.warnings.some((w) => w.code === "input_not_used"));
+});

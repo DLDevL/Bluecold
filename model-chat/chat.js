@@ -128,6 +128,7 @@
   }
   var KNOWN = {
     capacity_kw: ["", "kW"], sst_c: ["", "°C SST"], ambient_c: ["", "°C ambient"], air_flow_m3h: ["", "m3/hr"], surface_area_m2: ["", "m2"], family: ["family ", ""],
+    max_power_kw: ["power input up to ", "kW"], max_sdt_c: ["SDT up to ", "°C"],
     min_air_throw_m: ["throw at least ", "m"], max_length_mm: ["length up to ", "mm"], max_width_mm: ["width up to ", "mm"], max_height_mm: ["height up to ", "mm"],
   };
   function known(p) {

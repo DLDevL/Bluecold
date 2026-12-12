@@ -135,3 +135,23 @@ test("a catalogue chosen from the list is used, whatever the message says", asyn
   p = await ask("same capacity please", "blast_freezer", before.params);
   assert.deepEqual([p.params.catalogue, p.params.capacity_kw, p.params.max_length_mm], ["blast_freezer", 50, null]);
 });
+
+test("power input and condensing temperature limits are not read as capacity, SST or ambient", async () => {
+  const base = "air cooled 6 kW at -10 SST and 38 ambient, ";
+  for (const [t, power, sdt] of [
+    ["power input below 4 kW", 4, null], ["max power input 4", 4, null], ["power consumption should not exceed 3500 W", 3.5, null], ["4 kW power input", 4, null],
+    ["max SDT 50", null, 50], ["condensing temperature under 50 degree C", null, 50], ["condensing sst 50", null, 50], ["50 °C SDT", null, 50],
+    ["power input max 4 kW and SDT not more than 50", 4, 50],
+  ]) {
+    for (const text of [base + t, t + ", " + base]) {
+      const p = await parseRequirements(text, { useAI: false });
+      assert.deepEqual([p.params.capacity_kw, p.params.sst_c, p.params.ambient_c, p.params.max_power_kw, p.params.max_sdt_c, p.ambiguities], [6, -10, 38, power, sdt, []], text);
+    }
+  }
+  let p = await parseRequirements("air cooled, power input below 4 kW", { useAI: false });
+  assert.deepEqual([p.params.capacity_kw, p.missing], [null, ["capacity_kw", "sst_c", "ambient_c"]]);
+  p = await parseRequirements("45 SDT 38 ambient -10 SST 6 kW", { useAI: false });
+  assert.deepEqual([p.params.max_sdt_c, p.params.ambient_c, p.params.sst_c], [45, 38, -10]);
+  p = await converse([base, "power input below 4 kW"]);
+  assert.deepEqual([p.params.capacity_kw, p.params.max_power_kw], [6, 4]);
+});

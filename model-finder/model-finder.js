@@ -21,7 +21,7 @@
     meta: $("#mf-meta"),
   };
 
-  var FIELDS = ["capacity_kw", "sst_c", "ambient_c", "air_flow_m3h", "surface_area_m2", "family", "electric_defrost", "min_air_throw_m", "max_length_mm", "max_width_mm", "max_height_mm"];
+  var FIELDS = ["capacity_kw", "sst_c", "ambient_c", "air_flow_m3h", "surface_area_m2", "family", "electric_defrost", "max_power_kw", "max_sdt_c", "min_air_throw_m", "max_length_mm", "max_width_mm", "max_height_mm"];
   var field = function (k) { return $("#mf-" + k); };
   var catalogues = {};
 
@@ -96,6 +96,9 @@
     $("#mf-hint-ambient_c").textContent = "Catalogue ambient points: " + c.ambient_temperatures_c.join(", ") + " °C";
     $("#mf-hint-capacity_kw").textContent = c.id === "evaporative_condenser" ? "Heat to be rejected: evaporator load plus compressor power" : "";
     $("#mf-hint-air_flow_m3h").textContent = c.metrics.indexOf("air_flow_m3h") !== -1 ? "Enter air flow, surface area or both" : "Optional";
+    $("#mf-hint-max_power_kw").textContent = c.ambient_temperatures_c.length ? "At your operating conditions"
+      : "Total of all fans" + (c.id === "blast_freezer" ? ". Many models have no power data and are left out when you set this" : "");
+    $("#mf-hint-max_sdt_c").textContent = "At your operating conditions";
     field("family").innerHTML = '<option value="">Any</option>' + c.families.map(function (f) { return '<option value="' + esc(f) + '">' + esc(f) + "</option>"; }).join("");
     els.meta.textContent = c.models + " models from " + c.source + (c.refrigerant ? " · " + c.refrigerant : "");
   }
@@ -245,6 +248,7 @@
 
   var PILLS = {
     capacity_kw: ["", "kW"], sst_c: ["", "°C SST"], ambient_c: ["", "°C ambient"], air_flow_m3h: ["", "m3/hr"], surface_area_m2: ["", "m2"], family: ["family ", ""],
+    max_power_kw: ["power input ≤ ", "kW"], max_sdt_c: ["SDT ≤ ", "°C"],
     min_air_throw_m: ["throw ≥ ", "m"], max_length_mm: ["length ≤ ", "mm"], max_width_mm: ["width ≤ ", "mm"], max_height_mm: ["height ≤ ", "mm"],
   };
   function renderUnderstood(parse) {

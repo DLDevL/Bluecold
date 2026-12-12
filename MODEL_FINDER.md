@@ -8,14 +8,16 @@ The Excel files in `data/catalogue/` are the only source of truth. They are read
 
 | Id | File | Required input | Optional filters |
 |---|---|---|---|
-| `air_cooled` | `Air_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c`, `ambient_c` | |
-| `water_cooled` | `Water_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c` (rated at 41 °C) | |
-| `ammonia_evaporator` | `Ammonia_Evaporator_Technical_Data.xlsx` | `capacity_kw` | size, air throw, air flow |
-| `blast_freezer` | `Blast_Freezer_Technical_Data_Pages_4-12.xlsx` | `capacity_kw` | `family` (BFZ, BFZV, BHN), size, air throw, air flow |
+| `air_cooled` | `Air_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c`, `ambient_c` | power, SDT |
+| `water_cooled` | `Water_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c` (rated at 41 °C) | power |
+| `ammonia_evaporator` | `Ammonia_Evaporator_Technical_Data.xlsx` | `capacity_kw` | power, size, air throw, air flow |
+| `blast_freezer` | `Blast_Freezer_Technical_Data_Pages_4-12.xlsx` | `capacity_kw` | `family` (BFZ, BFZV, BHN), power, size, air throw, air flow |
 | `evaporative_condenser` | `Evaporative_Condenser_Technical_Details.xlsx` | `capacity_kw` (heat rejection) | |
-| `freon_evaporator` | `Freon_Evaporator_Technical_Data.xlsx` | `air_flow_m3h` and/or `surface_area_m2` (no kW data) | `electric_defrost`, size, air throw |
+| `freon_evaporator` | `Freon_Evaporator_Technical_Data.xlsx` | `air_flow_m3h` and/or `surface_area_m2` (no kW data) | `electric_defrost`, power, size, air throw |
 
 Size filters are `max_length_mm`, `max_width_mm`, `max_height_mm`; air throw is `min_air_throw_m`.
+
+The power limit is `max_power_kw` and the condensing temperature limit is `max_sdt_c`. Both are checked at the operating conditions, not against a model's highest rating. For evaporators and blast freezers the power is the total of all fans. Only the air cooled catalogue gives SDT; evaporative condensers have no power data, and most blast freezers have none either, so a power limit rejects those blast freezers.
 
 **To replace a file**, overwrite it under the same name, or change `file` in `lib/catalogue-config.js`. That file also holds sheet names, column headers and known misprints. `BLUECOLD_CATALOGUE_DIR` points the tool at another folder.
 
@@ -40,6 +42,7 @@ In the chat or the "Describe your requirement" box:
 - "Air cooled condensing unit, 6 kW at -10 SST and 38 ambient"
 - "Ammonia evaporator, 50 kW, max length 3 m"
 - "Freon evaporator, 10,000 m3/hr with electric defrost"
+- "Air cooled, 6 kW at -10 SST and 38 ambient, power input below 4 kW, max SDT 50"
 - "specs of 871H.2", or "is R63/2CES-3Y enough?"
 
 Both have a **catalogue list**. Left on "Detect", the product is read from the text. If a catalogue is chosen, only that one is searched, so "50 kW" is enough; if the message clearly names another product, the choice still wins and the reply says so.

@@ -2,7 +2,7 @@
  * POST /api/select
  * Body: { catalogue, capacity_kw, sst_c, ambient_c, air_flow_m3h, surface_area_m2,
  *         family, electric_defrost, min_air_throw_m, max_length_mm, max_width_mm,
- *         max_height_mm, refrigerant, ai_explanation? }
+ *         max_height_mm, max_power_kw, max_sdt_c, refrigerant, ai_explanation? }
  *
  * Which inputs are required depends on the catalogue (see GET /api/catalogue).
  * Deterministic selection from the Excel catalogues. The response contains the
