@@ -35,6 +35,8 @@
 .mf-tab:focus-visible { outline: 2px solid var(--mf-blue); outline-offset: 2px; }
 
 .mf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.mf-field[hidden] { display: none; }
+.mf-field-catalogue { max-width: 360px; margin-bottom: 16px; }
 .mf-field label { display: block; font-weight: 600; font-size: 14px; color: var(--mf-navy); margin-bottom: 6px; }
 .mf-field .mf-hint { display: block; font-size: 12px; color: var(--mf-muted); margin-top: 4px; }
 .mf-input-unit { position: relative; }

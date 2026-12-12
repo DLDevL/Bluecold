@@ -1,85 +1,91 @@
 # BLUECOLD Model Finder
 
-An engineering selection tool at **`/model-finder/`**. A user enters a required cooling capacity, an evaporating temperature (SST) and an ambient temperature, as form values or in plain language. The tool returns the smallest BLUECOLD air-cooled condensing unit whose **verified catalogue capacity at exactly those conditions** meets the requirement, with its full specifications.
+An engineering selection tool at **`/model-finder/`**, plus a site-wide **Ask for a model** chat (`model-chat/chat.js`). The user names a product and a requirement, as form values or in plain language, and gets the smallest BLUECOLD model that meets it, with full specifications and the next two models.
 
-The structured catalogue dataset is the only source of truth. AI is used only to read free-text requirements and to phrase explanations. It never selects a unit or supplies a number.
+The Excel files in `data/catalogue/` are the only source of truth. They are read at run time: save a changed file and the next answer uses it. AI (optional) only reads free text and phrases explanations. It never selects a model or supplies a number.
 
-## Site-wide chat ("Ask for a model")
+## Catalogues
 
-Every page has an **Ask for a model** button (`model-chat/chat.js`). It opens a chat where visitors type their requirement in their own words and get the most suitable model back, with capacity, margin, power input, SDT, connections, weight and size.
+| Id | File | Required input | Optional filters |
+|---|---|---|---|
+| `air_cooled` | `Air_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c`, `ambient_c` | |
+| `water_cooled` | `Water_Cooled_Condensing_Units_Combined.xlsx` | `capacity_kw`, `sst_c` (rated at 41 °C) | |
+| `ammonia_evaporator` | `Ammonia_Evaporator_Technical_Data.xlsx` | `capacity_kw` | size, air throw, air flow |
+| `blast_freezer` | `Blast_Freezer_Technical_Data_Pages_4-12.xlsx` | `capacity_kw` | `family` (BFZ, BFZV, BHN), size, air throw, air flow |
+| `evaporative_condenser` | `Evaporative_Condenser_Technical_Details.xlsx` | `capacity_kw` (heat rejection) | |
+| `freon_evaporator` | `Freon_Evaporator_Technical_Data.xlsx` | `air_flow_m3h` and/or `surface_area_m2` (no kW data) | `electric_defrost`, size, air throw |
 
-- **Remembers values across messages:** "I need 6 kW" → "SST -10" → "38" gives a recommendation. "make it 8 kW" or "what about 41 ambient" changes one value.
-- **Answers questions about a model:** "Is R63/2CES-3Y enough?" or "specs of R43/2GES-2Y".
-- **Asks instead of guessing:** for an unlabelled number that could be more than one value, or a missing value.
-- **Never locks the text box**, and uses the same API and selection engine as the Model Finder page.
+Size filters are `max_length_mm`, `max_width_mm`, `max_height_mm`; air throw is `min_air_throw_m`.
+
+**To replace a file**, overwrite it under the same name, or change `file` in `lib/catalogue-config.js`. That file also holds sheet names, column headers and known misprints. `BLUECOLD_CATALOGUE_DIR` points the tool at another folder.
+
+## Usage
+
+In code:
+
+```js
+const { select } = require("./lib/selection-engine");
+const r = await select("air_cooled", { capacity_kw: 6, sst_c: 2, ambient_c: 30 });
+r.status;                  // "recommended" | "no_match" | "needs_input" | "invalid_input"
+r.recommended.model;       // "R44/2FES-3Y"
+r.recommended.ratings;     // value, requirement, margin and margin % at the operating point
+r.recommended.performance; // power input, SDT, COP, conditions used
+r.recommended.specifications;
+r.alternatives;            // the next two models
+r.warnings;                // interpolated, ambient rounded up, catalogue misprints...
+```
+
+In the chat or the "Describe your requirement" box:
+
+- "Air cooled condensing unit, 6 kW at -10 SST and 38 ambient"
+- "Ammonia evaporator, 50 kW, max length 3 m"
+- "Freon evaporator, 10,000 m3/hr with electric defrost"
+- "specs of 871H.2", or "is R63/2CES-3Y enough?"
+
+Both have a **catalogue list**. Left on "Detect", the product is read from the text. If a catalogue is chosen, only that one is searched, so "50 kW" is enough; if the message clearly names another product, the choice still wins and the reply says so.
+
+The chat remembers earlier values ("make it 8 kW") and asks when the product or a required value is missing. A message that gives an ambient but no product is read as air cooled, the only catalogue rated by ambient; the reply says so.
+
+## Privacy
+
+- The chat is held in page memory only. Refreshing, closing the tab or reopening the site deletes it. Following a link within the site carries it to the next page of the same tab, which deletes the stored copy as soon as it has read it.
+- Requests are never written into the page address, so they don't reach browser history or the site's Google Analytics page views.
+- The server handles each request on its own. It stores no questions or answers and doesn't log them. For rate limiting it keeps IP addresses and request times in memory only.
+- With `ANTHROPIC_API_KEY` set, the text of each message and the selection result are sent to Anthropic's API.
+
+## Selection rules (`lib/selection-engine.js`)
+
+1. Look up each model's rated value at the operating conditions. Capacity, power and SDT come from the same rating point.
+2. Keep the models at or above the requirement that pass the filters. A filter on a value the catalogue doesn't give rejects the model.
+3. Pick the smallest. Ties: lower power input, then lower weight. Fan power is printed per fan, so the total (fans × kW) is compared. When both air flow and surface area are required, the model with the least combined oversizing wins.
+4. **Ambient** between rating points uses the next higher one, with a warning. Above 41 °C nothing is selected.
+5. **SST** between two columns is interpolated and flagged, only for models rated in both neighbouring columns. Nothing is extrapolated. No air cooled model is rated in the -2 °C column, so SSTs between 0 and -3 °C give no match and suggest -3 °C.
+6. If nothing is big enough, the answer says so and shows the largest model at those conditions.
+
+### Catalogue errors
+
+- **Excluded** (`exclude` in the config): `R135/4JE-22Y` and `R270/S6F-30.2Y` completely; `R124/S4G-12.2Y` at 41/-35 °C and `R334/6JE-25Y` at 30/-10 °C. An entry applies only while the wrong value is still in the Excel file.
+- **Suspect, selectable with a warning:** ratings that contradict their neighbours, such as more capacity at a higher ambient. They are detected at run time. Set `SUSPECT_POINTS` to `"exclude"` to leave them out.
+- `R104/S4T-5.2Y` is two different units, both on slide 11. They are told apart by weight and length (277 kg / 1250 mm and 565 kg / 2500 mm).
+- A weight or dimension of 0 is treated as not given.
 
 ## How it works
 
-```
-browser (model-finder/)          serverless API (api/)                 library (lib/)
-─────────────────────────        ────────────────────────────          ──────────────────────────────
-"6 kW at -10 SST, 38 amb"  ──▶  POST /api/assistant ──▶ nl-parser.js   AI (optional) + regex cross-check
-                                                     ──▶ selection-engine.js  deterministic selection
-                                                     ──▶ explainer.js  template or grounded AI text
-form values                ──▶  POST /api/select    ──▶ (same engine + explainer)
-                                 GET  /api/catalogue    rating conditions for the form
-```
-
-### Selection rules (`lib/selection-engine.js`)
-
-1. Validate the input: numbers, plausible ranges, SST below ambient, known refrigerant.
-2. The SST and ambient must both be **catalogue rating points**. Otherwise the result is "no match", with the nearest conservative condition suggested. Nothing is ever substituted silently.
-3. For each unit, take the one record at exactly refrigerant + ambient + SST. Capacity, power input and SDT always come from that same record.
-4. Reject a unit when:
-   - it has no data at that condition (`condition_not_rated`),
-   - its data is flagged for review (`needs_review`), or
-   - its capacity is below the requirement (`insufficient_capacity`).
-5. Sort the qualifying units by capacity, then power input, then weight, then footprint. The first one is recommended; the rest are alternatives.
-6. Optional **interpolated estimate** (only for an SST between two catalogue columns, at a catalogue ambient). It is labelled as an estimate and is never returned as the recommendation.
-
-### API
+| Part | File |
+|---|---|
+| File names, columns, inputs, misprints | `lib/catalogue-config.js` |
+| Excel → common long-format table | `lib/catalogue-loader.js` |
+| `select(catalogue, params)` | `lib/selection-engine.js` |
+| Free text → product and values | `lib/nl-parser.js` |
+| Explanation text | `lib/explainer.js` |
 
 | Endpoint | Body | Returns |
 |---|---|---|
-| `POST /api/select` | `{capacity_kw, sst_c, ambient_c, refrigerant?, include_estimates?, ai_explanation?}` | `result` (input, status, recommended, alternatives, rejected with reasons, no_match_reasons, exact_catalogue_match, estimates) + `explanation` |
-| `POST /api/assistant` | `{text, context?}` | `parse` (extracted values, missing fields, clarification) and, when complete, `result` + `explanation` |
-| `GET /api/catalogue` | none | rating conditions, counts, whether AI is enabled |
+| `POST /api/select` | `{catalogue, ...inputs}` | `result`, `explanation` |
+| `POST /api/assistant` | `{text, catalogue?, context?}` | `parse` and, when complete, `result` and `explanation` |
+| `GET /api/catalogue` | none | inputs, filters and rating conditions per catalogue |
 
-## Catalogue data
-
-| File | What |
-|---|---|
-| `data/catalogue/r404a-single-stage.json` | Runtime dataset: 60 units, 1,357 performance records |
-| `data/catalogue/VERIFICATION_REPORT.md` | Extraction method, every flagged entry, per-unit summary |
-| `data/catalogue/manual-review.json` | Human decisions on catalogue errors |
-| `data/catalogue/r404a-extracted.json` | Raw extraction (intermediate) |
-
-Pages 6–13 of *Air Cooled Condensing Unit Technical.pdf* have a real text layer, so values are read exactly as printed, with no OCR. Each value is placed in its SST column twice, independently:
-
-- by the nearest column header (`tools/extract_catalogue.py`), and
-- by the table's drawn cell borders (`tools/verify_extraction.py`).
-
-Both methods agree on all 4,071 values.
-
-Engineering sanity checks then flag implausible catalogue entries. Each check is a condition the data should satisfy:
-- Capacity falls as SST falls.
-- Capacity does not rise with ambient.
-- Power input has no jumps.
-- SDT is above ambient.
-- The capacity/power ratio is plausible.
-- Model numbers are unique.
-
-**82 records (4 whole units) are held back** and are never recommended until confirmed with BLUECOLD. Examples: R135/4JE-22Y and R270/S6F-30.2Y have shifted rows in the PDF (their SDT row repeats the unit weight), and R104/S4T-5.2Y is printed for two different units. See the report for the full list.
-
-To rebuild after a catalogue change:
-
-```bash
-pip install pymupdf
-python tools/extract_catalogue.py "path/to/Air Cooled Condensing Unit Technical.pdf"
-python tools/verify_extraction.py "path/to/Air Cooled Condensing Unit Technical.pdf"
-npm run build:data
-npm test
-```
+The earlier PDF extraction (`tools/`, `r404a-*.json`, `VERIFICATION_REPORT.md`) is kept for reference only; the tool no longer reads it.
 
 ## AI configuration (optional)
 
@@ -102,12 +108,13 @@ The key is used only by the serverless functions. It is never sent to the browse
 ```bash
 npm install
 npm start          # http://localhost:3002/model-finder/
-npm test           # 27 tests, including an exhaustive check against a brute-force oracle
+npm test           # includes a brute-force check of every catalogue against its raw sheet
 ```
 
 ## Deploy on Vercel
 
-1. Push the repository to GitHub and import it in Vercel. If it is already connected, just push.
-2. Use framework preset **Other**, with no build command and no output directory. Vercel serves the static site and turns `api/*.js` into Node serverless functions (`vercel.json` sets a 30 s limit).
-3. Optional: add `ANTHROPIC_API_KEY` under **Settings → Environment Variables** for Production and Preview, then redeploy.
-4. Check `https://<your-domain>/api/catalogue` (`"ok": true`, and `ai_enabled` as expected), then open `/model-finder/`.
+1. Commit the `.xlsx` files in `data/catalogue/`; the functions read them at run time.
+2. Push the repository to GitHub and import it in Vercel. If it is already connected, just push.
+3. Use framework preset **Other**, with no build command and no output directory. Vercel serves the static site and turns `api/*.js` into Node serverless functions (`vercel.json` sets a 30 s limit and bundles the Excel files).
+4. Optional: add `ANTHROPIC_API_KEY` under **Settings → Environment Variables** for Production and Preview, then redeploy.
+5. Check `https://<your-domain>/api/catalogue` (`"ok": true`, and `ai_enabled` as expected), then open `/model-finder/`.

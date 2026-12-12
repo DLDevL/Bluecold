@@ -11,17 +11,19 @@
     panels: { describe: $("#mf-panel-describe"), specify: $("#mf-panel-specify") },
     nlForm: $("#mf-nl-form"),
     nlText: $("#mf-nl-text"),
+    nlCatalogue: $("#mf-nl-catalogue"), // "" = detect from the text
     nlBtn: $("#mf-nl-submit"),
     form: $("#mf-form"),
     btn: $("#mf-submit"),
-    capacity: $("#mf-capacity"),
-    sst: $("#mf-sst"),
-    ambient: $("#mf-ambient"),
-    refrigerant: $("#mf-refrigerant"),
+    catalogue: $("#mf-catalogue"),
     status: $("#mf-status"),
     results: $("#mf-results"),
     meta: $("#mf-meta"),
   };
+
+  var FIELDS = ["capacity_kw", "sst_c", "ambient_c", "air_flow_m3h", "surface_area_m2", "family", "electric_defrost", "min_air_throw_m", "max_length_mm", "max_width_mm", "max_height_mm"];
+  var field = function (k) { return $("#mf-" + k); };
+  var catalogues = {};
 
   // ---------- helpers
   function esc(v) {
@@ -56,20 +58,17 @@
   }
 
   function clearFieldErrors() {
-    ["capacity", "sst", "ambient", "refrigerant"].forEach(function (k) {
-      els[k].removeAttribute("aria-invalid");
-      var e = $("#mf-err-" + k);
-      if (e) e.textContent = "";
+    ["catalogue"].concat(FIELDS).forEach(function (k) {
+      field(k).removeAttribute("aria-invalid");
+      $("#mf-err-" + k).textContent = "";
     });
   }
-  var FIELD = { capacity_kw: "capacity", sst_c: "sst", ambient_c: "ambient", refrigerant: "refrigerant" };
   function showFieldErrors(errors) {
     (errors || []).forEach(function (er) {
-      var k = FIELD[er.field];
-      if (!k) return;
-      els[k].setAttribute("aria-invalid", "true");
-      var e = $("#mf-err-" + k);
-      if (e) e.textContent = er.message;
+      var k = er.field === "air_flow_or_surface_area" ? "air_flow_m3h" : er.field;
+      if (!$("#mf-err-" + k)) return;
+      field(k).setAttribute("aria-invalid", "true");
+      $("#mf-err-" + k).textContent = er.message;
     });
   }
 
@@ -83,47 +82,54 @@
   }
 
   // ---------- catalogue metadata
+  function uses(c, k) { return c.required.indexOf(k) !== -1 || c.metrics.indexOf(k) !== -1 || c.filters.indexOf(k) !== -1; }
+
+  // show only the inputs the chosen catalogue uses
+  function showFields() {
+    var c = catalogues[els.catalogue.value];
+    if (!c) return;
+    FIELDS.forEach(function (k) { $('[data-field="' + k + '"]').hidden = !uses(c, k); });
+    var opts = function (list) { return list.map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join(""); };
+    $("#mf-sst-list").innerHTML = opts(c.sst_values_c);
+    $("#mf-ambient-list").innerHTML = opts(c.ambient_temperatures_c);
+    $("#mf-hint-sst_c").textContent = "Catalogue SST points: " + c.sst_values_c.join(", ") + " °C";
+    $("#mf-hint-ambient_c").textContent = "Catalogue ambient points: " + c.ambient_temperatures_c.join(", ") + " °C";
+    $("#mf-hint-capacity_kw").textContent = c.id === "evaporative_condenser" ? "Heat to be rejected: evaporator load plus compressor power" : "";
+    $("#mf-hint-air_flow_m3h").textContent = c.metrics.indexOf("air_flow_m3h") !== -1 ? "Enter air flow, surface area or both" : "Optional";
+    field("family").innerHTML = '<option value="">Any</option>' + c.families.map(function (f) { return '<option value="' + esc(f) + '">' + esc(f) + "</option>"; }).join("");
+    els.meta.textContent = c.models + " models from " + c.source + (c.refrigerant ? " · " + c.refrigerant : "");
+  }
+
   function loadMeta() {
-    fetch(API + "/catalogue").then(function (r) { return r.json(); }).then(function (m) {
-      if (!m.ok) return;
-      var sstList = $("#mf-sst-list"), ambList = $("#mf-ambient-list");
-      sstList.innerHTML = m.sst_values_c.map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join("");
-      ambList.innerHTML = m.ambient_temperatures_c.map(function (v) { return '<option value="' + esc(v) + '"></option>'; }).join("");
-      $("#mf-sst-hint").textContent = "Catalogue SST points: " + m.sst_values_c.join(", ") + " °C";
-      $("#mf-ambient-hint").textContent = "Catalogue ambient points: " + m.ambient_temperatures_c.join(", ") + " °C";
-      els.refrigerant.innerHTML = m.refrigerants.map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + "</option>"; }).join("");
-      els.meta.textContent = m.units + " units · " + m.verified_records + " verified performance points from the " + m.title +
-        " catalogue · " + (m.ai_enabled ? "AI assistant on" : "AI assistant off (rule-based input reading)");
-    }).catch(function () {
-      els.meta.textContent = "Catalogue information could not be loaded.";
+    return fetch(API + "/catalogue").then(function (r) { return r.json(); }).then(function (m) {
+      if (!m.ok) throw new Error(m.error);
+      m.catalogues.forEach(function (c) { catalogues[c.id] = c; });
+      var options = m.catalogues.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("");
+      els.catalogue.innerHTML = options;
+      els.nlCatalogue.insertAdjacentHTML("beforeend", options);
+      showFields();
+    }).catch(function (e) {
+      els.meta.textContent = "Catalogue information could not be loaded. " + ((e && e.message) || "");
     });
   }
 
   // ---------- rendering
   function specRows(u) {
-    var s = u.specifications || {};
-    return [
-      ["Compressor type", u.compressor_type],
-      ["Refrigerant", u.refrigerant],
-      ["Suction line connection", s.suction_connection],
-      ["Discharge line connection", s.discharge_connection],
-      ["Weight", s.weight_kg === null || s.weight_kg === undefined ? null : s.weight_kg + " kg"],
-      ["Length", s.length_mm === null || s.length_mm === undefined ? null : s.length_mm + " mm"],
-      ["Width", s.width_mm === null || s.width_mm === undefined ? null : s.width_mm + " mm"],
-      ["Height", s.height_mm === null || s.height_mm === undefined ? null : s.height_mm + " mm"],
-    ];
+    return Object.keys(u.specifications || {}).map(function (k) {
+      var v = u.specifications[k];
+      return [k, v === null || v === undefined ? "not given" : v];
+    });
   }
   function perfRows(u) {
-    var p = u.performance;
-    return [
-      ["Cooling capacity", n(p.cooling_capacity_kw, "kW")],
-      ["Required capacity", n(u.required_capacity_kw, "kW")],
-      ["Capacity margin", signed(u.capacity_margin_kw, "kW") + (u.capacity_margin_pct !== undefined ? " (" + signed(u.capacity_margin_pct, "%") + ")" : "")],
-      ["Ambient temperature", n(p.ambient_temperature_c, "°C")],
-      ["Evaporating SST", n(p.sst_c, "°C")],
-      ["Power input", n(p.power_input_kw, "kW")],
-      ["Condensing SDT", n(p.condensing_sdt_c, "°C")],
-    ];
+    var p = u.performance, rows = [];
+    u.ratings.forEach(function (r) {
+      rows.push([r.label, n(r.value, r.unit)], ["Required", n(r.required, r.unit)], ["Margin", signed(r.margin, r.unit) + " (" + signed(r.margin_pct, "%") + ")"]);
+    });
+    if (p.ambient_c !== undefined) rows.push(["Ambient temperature", n(p.ambient_c, "°C")], ["Evaporating SST", n(p.sst_c, "°C")], ["Power input", n(p.power_kw, "kW")]);
+    if (p.sdt_c !== undefined && p.sdt_c !== null) rows.push(["Condensing SDT", n(p.sdt_c, "°C")]);
+    if (p.cop !== undefined) rows.push(["COP (capacity / power)", n(p.cop)]);
+    if (p.total_fan_power_kw) rows.push(["Total fan power (all fans, calculated)", n(p.total_fan_power_kw, "kW")]);
+    return rows;
   }
   function table(rows, escaped) {
     return '<table class="mf-table"><tbody>' + rows.map(function (r) {
@@ -132,14 +138,22 @@
   }
   function details(u) {
     return '<div class="mf-body"><div><h4>Operating performance</h4>' + table(perfRows(u), true) +
-      '</div><div><h4>Technical specifications</h4>' + table(specRows(u)) + "</div></div>" + sourceLine(u);
+      '</div><div><h4>Technical specifications</h4>' + table(specRows(u)) + "</div></div>" + noteLine(u);
   }
-  function sourceLine(u) {
-    var parts = ["Source: " + (u.catalogue_section || "BLUECOLD catalogue") + ", page " + (u.source ? u.source.page : "?") + "."];
-    if (u.performance && u.performance.status === "verified") parts.push("Values are the catalogue entry for exactly this SST and ambient.");
-    if (u.catalogue_note) parts.push("Catalogue note: " + u.catalogue_note);
-    return '<div class="mf-source">' + esc(parts.join(" ")) + "</div>";
+  function noteLine(u) {
+    var parts = [];
+    if (u.performance && u.performance.status === "interpolated") {
+      var b = u.performance.between;
+      parts.push("Interpolated between " + b[0].sst_c + " °C (" + b[0].capacity_kw + " kW) and " + b[1].sst_c + " °C (" + b[1].capacity_kw + " kW).");
+    }
+    parts = parts.concat(u.notes || []);
+    return parts.length ? '<div class="mf-source">' + esc(parts.join(" ")) + "</div>" : "";
   }
+  function warningBlock(list) {
+    if (!list || !list.length) return "";
+    return '<div class="mf-notice mf-notice-warn"><h3>Please note</h3><ul>' + list.map(function (w) { return "<li>" + esc(w.message) + "</li>"; }).join("") + "</ul></div>";
+  }
+  function modelName(u) { return esc(u.model) + (u.variant ? " <small>(" + esc(u.variant) + ")</small>" : ""); }
 
   function explanationBlock(ex) {
     if (!ex || !ex.text) return "";
@@ -148,117 +162,98 @@
   }
 
   function renderRecommended(res, ex) {
-    var r = res.recommended, p = r.performance;
+    var r = res.recommended, interpolated = r.performance.status === "interpolated";
+    var basis = interpolated ? "interpolated between catalogue SST columns" : res.conditions ? "catalogue rating point" : "catalogue rating";
     return '<h2 class="mf-section-title">Recommended model</h2>' +
       '<article class="mf-card mf-card-best" aria-labelledby="mf-best-model">' +
-      '<div class="mf-card-head"><div><div class="mf-label">Best fit · smallest suitable unit</div>' +
+      '<div class="mf-card-head"><div><div class="mf-label">Best fit · smallest suitable model</div>' +
       '<div class="mf-model" id="mf-best-model">' + esc(r.model) + "</div>" +
-      '<div class="mf-sub">' + esc(r.compressor_type) + " · " + esc(r.refrigerant) + " · exact catalogue rating point</div></div>" +
-      '<span class="mf-badge mf-badge-ok">Suitable</span></div>' +
-      '<dl class="mf-kpis">' +
-      '<div class="mf-kpi"><dt>Cooling capacity</dt><dd>' + n(p.cooling_capacity_kw) + " <small>kW</small></dd></div>" +
-      '<div class="mf-kpi"><dt>Required capacity</dt><dd>' + n(r.required_capacity_kw) + " <small>kW</small></dd></div>" +
-      '<div class="mf-kpi mf-kpi-margin"><dt>Capacity margin</dt><dd>' + signed(r.capacity_margin_kw) + " <small>kW (" + signed(r.capacity_margin_pct, "%") + ")</small></dd></div>" +
-      "</dl>" + details(r) + "</article>" + explanationBlock(ex);
+      '<div class="mf-sub">' + esc([r.catalogue_label, r.refrigerant, r.variant, basis].filter(Boolean).join(" · ")) + "</div></div>" +
+      '<span class="mf-badge ' + (interpolated ? 'mf-badge-est">Interpolated' : 'mf-badge-ok">Suitable') + "</span></div>" +
+      r.ratings.map(function (x) {
+        return '<dl class="mf-kpis">' +
+          '<div class="mf-kpi"><dt>' + esc(x.label) + "</dt><dd>" + n(x.value) + " <small>" + esc(x.unit) + "</small></dd></div>" +
+          '<div class="mf-kpi"><dt>Required</dt><dd>' + n(x.required) + " <small>" + esc(x.unit) + "</small></dd></div>" +
+          '<div class="mf-kpi mf-kpi-margin"><dt>Margin</dt><dd>' + signed(x.margin) + " <small>" + esc(x.unit) + " (" + signed(x.margin_pct, "%") + ")</small></dd></div></dl>";
+      }).join("") + details(r) + "</article>" + warningBlock(res.warnings) + explanationBlock(ex);
   }
 
-  function itemSummary(u, kind) {
-    var p = u.performance;
+  function itemSummary(u) {
+    var r = u.ratings[0], p = u.performance, second = u.ratings[1];
+    var power = p.power_kw !== undefined ? p.power_kw : p.total_fan_power_kw;
     return "<summary>" +
-      '<span class="mf-item-model">' + esc(u.model) + (kind === "est" ? ' <span class="mf-badge mf-badge-est">Estimate</span>' : "") + "</span>" +
-      '<span class="mf-item-val"><small>Capacity</small>' + n(p.cooling_capacity_kw, "kW") + "</span>" +
-      '<span class="mf-item-val"><small>Power input</small>' + n(p.power_input_kw, "kW") + "</span>" +
-      '<span class="mf-item-val"><small>Margin</small>' + signed(u.capacity_margin_kw, "kW") + "</span></summary>";
+      '<span class="mf-item-model">' + modelName(u) + "</span>" +
+      '<span class="mf-item-val"><small>' + esc(r.label) + "</small>" + n(r.value, r.unit) + "</span>" +
+      (second ? '<span class="mf-item-val"><small>' + esc(second.label) + "</small>" + n(second.value, second.unit) + "</span>"
+        : '<span class="mf-item-val"><small>Power input</small>' + (power === null || power === undefined ? "not given" : n(power, "kW")) + "</span>") +
+      '<span class="mf-item-val"><small>Margin</small>' + signed(r.margin_pct, "%") + "</span></summary>";
   }
 
-  function renderAlternatives(list) {
+  function renderAlternatives(res) {
+    var list = res.alternatives;
     if (!list.length) return "";
-    return '<h2 class="mf-section-title">Other suitable models</h2>' +
-      '<p class="mf-meta">Larger units that also meet the requirement at the same conditions, smallest first. Select one to see its full specifications.</p>' +
-      '<div class="mf-list-head" aria-hidden="true"><span>Model</span><span>Capacity</span><span>Power input</span><span>Margin</span><span></span></div>' +
+    return '<h2 class="mf-section-title">Next larger models</h2>' +
+      '<p class="mf-meta">' + res.qualifying_count + " models meet the requirement; these are the next in size. Select one to see its full specifications.</p>" +
       '<div class="mf-list">' + list.map(function (a) {
         return '<details class="mf-item">' + itemSummary(a) + details(a) + "</details>";
       }).join("") + "</div>";
   }
 
-  function renderRejected(rej) {
-    if (!rej.length) return "";
-    var short = rej.filter(function (x) { return x.reason_code === "insufficient_capacity"; });
-    var review = rej.filter(function (x) { return x.reason_code === "needs_review"; });
-    var unrated = rej.filter(function (x) { return x.reason_code === "condition_not_rated"; });
-    var rows = short.concat(review).map(function (x) {
-      return "<tr><td><strong>" + esc(x.model) + '</strong></td><td><span class="mf-badge mf-badge-no">Not suitable</span></td><td>' +
-        (x.cooling_capacity_kw !== undefined ? n(x.cooling_capacity_kw, "kW") : "—") + "</td><td>" + esc(x.reason) + "</td></tr>";
+  function renderRejected(res) {
+    var c = res.rejected_counts || {};
+    var total = Object.keys(c).reduce(function (s, k) { return s + c[k]; }, 0);
+    if (!total) return "";
+    var names = { insufficient_capacity: "too small", filtered_out: "outside your limits", catalogue_error: "excluded for a known catalogue error", condition_not_rated: "not rated at these conditions" };
+    var rows = res.rejected.filter(function (x) { return x.reason_code !== "condition_not_rated"; }).map(function (x) {
+      return "<tr><td><strong>" + modelName(x) + "</strong></td><td>" + esc(x.reason) + "</td></tr>";
     }).join("");
-    return '<details class="mf-rejected"><summary>Why other models were not selected (' + rej.length + ")</summary>" +
-      (rows ? "<table><thead><tr><th>Model</th><th>Status</th><th>Capacity here</th><th>Reason</th></tr></thead><tbody>" + rows + "</tbody></table>" : "") +
-      (unrated.length ? '<p class="mf-meta">' + unrated.length + " further unit(s) have no catalogue performance data at this SST and ambient, so they cannot be confirmed for it: " +
-        esc(unrated.map(function (x) { return x.model; }).join(", ")) + ".</p>" : "") +
-      "</details>";
+    return '<details class="mf-rejected"><summary>Why other models were not selected (' + total + ")</summary>" +
+      '<p class="mf-meta">' + esc(Object.keys(c).map(function (k) { return c[k] + " " + names[k]; }).join(", ")) + ". The closest ones are listed.</p>" +
+      (rows ? "<table><thead><tr><th>Model</th><th>Reason</th></tr></thead><tbody>" + rows + "</tbody></table>" : "") + "</details>";
   }
 
   function renderNoMatch(res, ex) {
     var reasons = res.no_match_reasons || [];
-    var canEstimate = reasons.some(function (r) { return r.code === "sst_not_in_catalogue" || r.code === "sst_column_empty"; }) &&
-      !reasons.some(function (r) { return r.code === "ambient_not_in_catalogue"; });
-    var html = '<div class="mf-notice mf-notice-err" role="alert"><h3>No suitable model was found in the available BLUECOLD catalogue for your specified operating conditions.</h3><ul>' +
+    var html = '<div class="mf-notice mf-notice-err" role="alert"><h3>No suitable model was found in the ' + esc(res.catalogue.label) + " catalogue for this requirement.</h3><ul>" +
       reasons.map(function (r) { return "<li>" + esc(r.message) + (r.suggestion ? " " + esc(r.suggestion) : "") + "</li>"; }).join("") +
       '</ul><div class="mf-cta"><button type="button" class="mf-btn mf-btn-ghost" data-action="modify">Modify requirements</button>' +
-      '<a class="mf-btn" href="' + CONTACT_URL + '">Contact the technical team</a>' +
-      (canEstimate && !(res.estimates && res.estimates.length) ? '<button type="button" class="mf-btn mf-btn-ghost" data-action="estimate">Show interpolated estimate</button>' : "") +
-      "</div></div>";
-
+      '<a class="mf-btn" href="' + CONTACT_URL + '">Contact the technical team</a></div></div>';
     // quick re-run at the conservative neighbouring rating point
-    var quick = [];
     reasons.forEach(function (r) {
-      if (r.code === "ambient_not_in_catalogue" && r.nearest && r.nearest.above !== null) quick.push({ label: "Check at " + r.nearest.above + " °C ambient", ambient_c: r.nearest.above });
-      if ((r.code === "sst_not_in_catalogue" || r.code === "sst_column_empty") && r.nearest && r.nearest.below !== null) quick.push({ label: "Check at " + r.nearest.below + " °C SST", sst_c: r.nearest.below });
+      if (r.nearest_sst_c !== undefined) html += '<div class="mf-cta"><button type="button" class="mf-chip" data-action="quick" data-sst="' + esc(r.nearest_sst_c) + '">Check at ' + esc(r.nearest_sst_c) + " °C SST</button></div>";
     });
-    if (quick.length) {
-      html += '<div class="mf-cta">' + quick.map(function (q, i) {
-        return '<button type="button" class="mf-chip" data-action="quick" data-i="' + i + '">' + esc(q.label) + "</button>";
-      }).join("") + "</div>";
-      lastQuick = quick;
-    }
+    html += warningBlock(res.warnings);
     // the template text repeats the reasons listed above; show only an AI-written explanation here
     if (ex && ex.source === "ai") html += explanationBlock(ex);
-
-    if (res.estimates && res.estimates.length) {
-      html += '<h2 class="mf-section-title">Engineering estimate (not catalogue data)</h2>' +
-        '<div class="mf-notice mf-notice-warn"><strong>Estimate only.</strong> These figures are linearly interpolated between the two nearest catalogue SST columns at the same ambient. They are not verified manufacturer performance and must be confirmed by the BLUECOLD technical team before selection.</div>' +
-        '<div class="mf-list" style="margin-top:12px">' + res.estimates.slice(0, 6).map(function (e) {
-          var b = e.basis.between;
-          return '<details class="mf-item mf-est">' + itemSummary(e, "est") +
-            '<div class="mf-body"><div><h4>Estimated performance</h4>' + table(perfRows(e), true) +
-            '<p class="mf-meta">Interpolated between ' + esc(b[0].sst_c) + " °C (" + esc(b[0].cooling_capacity_kw) + " kW) and " + esc(b[1].sst_c) + " °C (" + esc(b[1].cooling_capacity_kw) + " kW).</p>" +
-            "</div><div><h4>Technical specifications</h4>" + table(specRows(e)) + "</div></div></details>";
-        }).join("") + "</div>";
-    }
-    if (res.rejected && res.rejected.length) html += renderRejected(res.rejected);
-    return html;
+    if (res.largest_available) html += '<h2 class="mf-section-title">Largest model available</h2><div class="mf-list"><details class="mf-item">' + itemSummary(res.largest_available) + details(res.largest_available) + "</details></div>";
+    return html + renderRejected(res);
   }
 
   function renderUnits(units) {
     return (units || []).map(function (u) {
-      var rows = specRows(u).concat([
-        ["Catalogue capacity range", u.capacity_range_kw ? u.capacity_range_kw[0] + " – " + u.capacity_range_kw[1] + " kW" : null],
-        ["Rated SST range", u.rated_sst_range_c ? u.rated_sst_range_c[0] + " to " + u.rated_sst_range_c[1] + " °C" : null],
-        ["Rated ambients", u.rated_ambients_c && u.rated_ambients_c.length ? u.rated_ambients_c.join(", ") + " °C" : null],
+      var rows = specRows(u);
+      if (u.rated_sst_range_c) rows = rows.concat([
+        ["Catalogue capacity range", u.capacity_range_kw[0] + " – " + u.capacity_range_kw[1] + " kW"],
+        ["Rated SST range", u.rated_sst_range_c[0] + " to " + u.rated_sst_range_c[1] + " °C"],
+        ["Rated ambients", u.rated_ambients_c.join(", ") + " °C"],
       ]);
-      var warn = u.status !== "verified" ? '<div class="mf-notice mf-notice-warn">This unit\'s catalogue data is held for manual verification and is not used for recommendations.</div>' : "";
-      return '<h2 class="mf-section-title">' + esc(u.model) + '</h2><article class="mf-card"><div class="mf-body"><div><h4>Technical specifications</h4>' +
-        table(rows) + "</div></div>" + sourceLine(u) + "</article>" + warn;
+      var warn = u.excluded ? '<div class="mf-notice mf-notice-warn">This model is never recommended: ' + esc(u.excluded) + "</div>" : "";
+      return '<h2 class="mf-section-title">' + modelName(u) + '</h2><article class="mf-card"><div class="mf-body"><div><h4>' + esc(u.catalogue_label) + "</h4>" +
+        table(rows) + "</div></div>" + noteLine(u) + "</article>" + warn;
     }).join("");
   }
 
+  var PILLS = {
+    capacity_kw: ["", "kW"], sst_c: ["", "°C SST"], ambient_c: ["", "°C ambient"], air_flow_m3h: ["", "m3/hr"], surface_area_m2: ["", "m2"], family: ["family ", ""],
+    min_air_throw_m: ["throw ≥ ", "m"], max_length_mm: ["length ≤ ", "mm"], max_width_mm: ["width ≤ ", "mm"], max_height_mm: ["height ≤ ", "mm"],
+  };
   function renderUnderstood(parse) {
-    var p = parse.params;
-    var pills = [
-      p.capacity_kw !== null ? n(p.capacity_kw, "kW") : "capacity ?",
-      p.sst_c !== null ? n(p.sst_c, "°C SST") : "SST ?",
-      p.ambient_c !== null ? n(p.ambient_c, "°C ambient") : "ambient ?",
-      esc(p.refrigerant || "R404a"),
-    ];
+    var p = parse.params, c = catalogues[p.catalogue];
+    var pills = [p.catalogue ? esc(c ? c.label : p.catalogue) : "product ?"];
+    Object.keys(PILLS).forEach(function (k) {
+      if (p[k] !== null && p[k] !== undefined) pills.push(esc(PILLS[k][0]) + n(p[k], PILLS[k][1]));
+    });
+    if (p.electric_defrost !== null) pills.push(p.electric_defrost ? "electric defrost" : "no electric defrost");
     var by = parse.source === "ai" ? "AI" : "rule-based reader";
     var notes = (parse.notes || []).map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("");
     return '<div class="mf-notice mf-notice-info"><div class="mf-understood"><strong>Understood as:</strong>' +
@@ -271,6 +266,9 @@
     return renderUnderstood(parse) +
       '<div class="mf-notice mf-notice-warn" role="alert"><h3>A little more information is needed</h3>' +
       "<p>" + esc(parse.clarification || "Please confirm your requirement.") + "</p>" + (items ? "<ul>" + items + "</ul>" : "") +
+      (parse.catalogue_options && parse.catalogue_options.length ? '<div class="mf-examples">' + parse.catalogue_options.map(function (o) {
+        return '<button type="button" class="mf-chip" data-action="product" data-label="' + esc(o.label) + '">' + esc(o.label) + "</button>";
+      }).join("") + "</div>" : "") +
       '<p class="mf-meta">You can also enter the values directly under "Enter values".</p></div>';
   }
 
@@ -278,15 +276,12 @@
     var res = data.result;
     var html = parse ? renderUnderstood(parse) : "";
     if (res.status === "recommended") {
-      html += renderRecommended(res, data.explanation) + renderAlternatives(res.alternatives) + renderRejected(res.rejected);
+      html += renderRecommended(res, data.explanation) + renderAlternatives(res) + renderRejected(res);
     } else {
       html += renderNoMatch(res, data.explanation);
     }
-    html += '<p class="mf-footnote">Selections use only verified performance data from the ' + esc(res.dataset.title) +
-      " catalogue (" + esc(res.dataset.source) + "). Capacity, power input and condensing SDT are always shown for the same unit, SST and ambient. " +
-      "Final selection should be confirmed with the BLUECOLD technical team, taking into account piping, evaporator and site conditions.</p>";
+    html += '<p class="mf-footnote">Final selection should be confirmed with the BLUECOLD technical team, taking into account piping and site conditions.</p>';
     els.results.innerHTML = html;
-    lastResult = { data: data, parse: parse };
     if (userInitiated) {
       els.results.focus({ preventScroll: true });
       els.results.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -299,49 +294,29 @@
   }
 
   // ---------- actions
-  var lastResult = null, lastQuick = [];
+  var lastParams = null;
   var userInitiated = false;
   document.addEventListener("pointerdown", function () { userInitiated = true; }, { once: true });
   document.addEventListener("keydown", function () { userInitiated = true; }, { once: true });
 
   function fillForm(p) {
-    if (p.capacity_kw !== null && p.capacity_kw !== undefined) els.capacity.value = p.capacity_kw;
-    if (p.sst_c !== null && p.sst_c !== undefined) els.sst.value = p.sst_c;
-    if (p.ambient_c !== null && p.ambient_c !== undefined) els.ambient.value = p.ambient_c;
-    if (p.refrigerant && [].some.call(els.refrigerant.options, function (o) { return o.value === p.refrigerant; })) els.refrigerant.value = p.refrigerant;
+    if (p.catalogue && catalogues[p.catalogue]) { els.catalogue.value = p.catalogue; showFields(); }
+    FIELDS.forEach(function (k) { field(k).value = p[k] === null || p[k] === undefined ? "" : String(p[k]); });
   }
 
-  function updateUrl(params) {
-    try {
-      var u = new URL(window.location.href);
-      u.search = "";
-      Object.keys(params).forEach(function (k) { if (params[k] !== null && params[k] !== undefined && params[k] !== "") u.searchParams.set(k, params[k]); });
-      window.history.replaceState(null, "", u.toString());
-    } catch (e) { /* ignore */ }
-  }
-
-  function runSelect(extra) {
+  function runSelect() {
     clearFieldErrors();
-    var body = {
-      capacity_kw: els.capacity.value.trim(),
-      sst_c: els.sst.value.trim(),
-      ambient_c: els.ambient.value.trim(),
-      refrigerant: els.refrigerant.value || "R404a",
-    };
-    var missing = [];
-    if (!body.capacity_kw) missing.push({ field: "capacity_kw", message: "Enter the required cooling capacity in kW." });
-    if (!body.sst_c) missing.push({ field: "sst_c", message: "Enter the evaporating temperature (SST) in °C." });
-    if (!body.ambient_c) missing.push({ field: "ambient_c", message: "Enter the ambient temperature in °C." });
-    if (missing.length) { showFieldErrors(missing); var f = els.form.querySelector("[aria-invalid=true]"); if (f) f.focus(); return; }
-
-    if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
-    updateUrl({ capacity: body.capacity_kw, sst: body.sst_c, ambient: body.ambient_c, refrigerant: body.refrigerant !== "R404a" ? body.refrigerant : null });
+    var c = catalogues[els.catalogue.value];
+    if (!c) { showFieldErrors([{ field: "catalogue", message: "The catalogues are not loaded. Please reload the page." }]); return; }
+    var body = { catalogue: c.id };
+    FIELDS.forEach(function (k) { var v = field(k).value.trim(); if (uses(c, k) && v !== "") body[k] = v; });
     setBusy(els.btn, true);
     postJSON("/select", body).then(function (data) {
-      if (data && data.result && data.result.status === "invalid_input") {
+      if (data && data.result && data.result.errors) {
         showFieldErrors(data.result.errors);
         els.results.innerHTML = '<div class="mf-notice mf-notice-err" role="alert"><h3>Please check your input</h3><ul>' +
           data.result.errors.map(function (e) { return "<li>" + esc(e.message) + "</li>"; }).join("") + "</ul></div>";
+        var f = els.form.querySelector("[aria-invalid=true]"); if (f) f.focus();
         return;
       }
       if (!data || !data.ok) throw new Error((data && data.error) || "Selection failed.");
@@ -349,16 +324,16 @@
     }).catch(function (e) { showError(e.message); }).then(function () { setBusy(els.btn, false); });
   }
 
-  function runAssistant(text, extra) {
-    var body = { text: text };
-    if (extra) Object.keys(extra).forEach(function (k) { body[k] = extra[k]; });
-    updateUrl({ q: text });
+  // `context` carries the values already understood when the user picks a product
+  function runAssistant(text, context) {
     setBusy(els.nlBtn, true);
-    postJSON("/assistant", body).then(function (data) {
+    postJSON("/assistant", { text: text, catalogue: els.nlCatalogue.value || null, context: context || null }).then(function (data) {
       if (!data || !data.ok) throw new Error((data && data.error) || "The assistant could not process the request.");
+      lastParams = data.parse.params;
       fillForm(data.parse.params);
       if (data.needs_clarification) { els.results.innerHTML = renderClarification(data.parse); return; }
       if (!data.result) { els.results.innerHTML = renderUnits(data.units) + renderClarification(data.parse); return; }
+      if (data.result.errors) { els.results.innerHTML = renderUnderstood(data.parse) + '<div class="mf-notice mf-notice-err" role="alert"><ul>' + data.result.errors.map(function (e) { return "<li>" + esc(e.message) + "</li>"; }).join("") + "</ul></div>"; return; }
       render(data, data.parse);
     }).catch(function (e) { showError(e.message); }).then(function () { setBusy(els.nlBtn, false); });
   }
@@ -385,42 +360,53 @@
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); els.nlForm.requestSubmit ? els.nlForm.requestSubmit() : els.nlBtn.click(); }
   });
   document.querySelectorAll(".mf-chip[data-example]").forEach(function (c) {
-    c.addEventListener("click", function () { els.nlText.value = c.getAttribute("data-example"); runAssistant(els.nlText.value); });
+    c.addEventListener("click", function () {
+      els.nlCatalogue.value = ""; // every example names its own product
+      els.nlText.value = c.getAttribute("data-example");
+      runAssistant(els.nlText.value);
+    });
   });
 
+  els.nlCatalogue.addEventListener("change", function () {
+    if (!els.nlCatalogue.value) return;
+    els.catalogue.value = els.nlCatalogue.value;
+    clearFieldErrors();
+    showFields();
+  });
+  els.catalogue.addEventListener("change", function () { clearFieldErrors(); showFields(); });
   els.form.addEventListener("submit", function (e) { e.preventDefault(); runSelect(); });
 
   els.results.addEventListener("click", function (e) {
     var b = e.target.closest("[data-action]");
     if (!b) return;
     var a = b.getAttribute("data-action");
-    if (a === "modify") { selectTab("specify"); els.capacity.focus(); els.form.scrollIntoView({ behavior: "smooth", block: "center" }); }
-    if (a === "estimate") { selectTab("specify"); runSelect({ include_estimates: true }); }
-    if (a === "quick") {
-      var q = lastQuick[Number(b.getAttribute("data-i"))];
-      if (!q) return;
-      if (q.ambient_c !== undefined) els.ambient.value = q.ambient_c;
-      if (q.sst_c !== undefined) els.sst.value = q.sst_c;
-      selectTab("specify");
-      runSelect();
-    }
+    if (a === "modify") { selectTab("specify"); els.catalogue.focus(); els.form.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    if (a === "product") { els.nlCatalogue.value = ""; runAssistant(b.getAttribute("data-label"), lastParams); }
+    if (a === "quick") { field("sst_c").value = b.getAttribute("data-sst"); selectTab("specify"); runSelect(); }
   });
 
   // ---------- init
-  loadMeta();
-  var qs = new URLSearchParams(window.location.search);
-  var q = qs.get("q") || qs.get("query");
-  if (qs.get("capacity") || qs.get("sst") || qs.get("ambient")) {
-    selectTab("specify");
-    els.capacity.value = qs.get("capacity") || "";
-    els.sst.value = qs.get("sst") || "";
-    els.ambient.value = qs.get("ambient") || "";
-    if (els.capacity.value && els.sst.value && els.ambient.value) runSelect();
-  } else if (q) {
-    selectTab("describe");
-    els.nlText.value = q;
-    runAssistant(q);
-  } else {
-    selectTab("describe");
-  }
+  loadMeta().then(function () {
+    var qs = new URLSearchParams(window.location.search);
+    var q = qs.get("q") || qs.get("query");
+    // short names are used by links made before the other catalogues existed
+    var p = { catalogue: qs.get("catalogue") || "air_cooled", capacity_kw: qs.get("capacity"), sst_c: qs.get("sst"), ambient_c: qs.get("ambient") };
+    FIELDS.forEach(function (k) { if (qs.get(k)) p[k] = qs.get(k); });
+    // Privacy: a request is never kept in the address, where browser history and analytics
+    // would record it. "Open in Model Finder" in the chat hands it over once, in this tab only.
+    if (window.location.search) window.history.replaceState(null, "", window.location.pathname);
+    try {
+      var h = JSON.parse(sessionStorage.getItem("bcx-finder-handover") || "null");
+      sessionStorage.removeItem("bcx-finder-handover");
+      if (h && Date.now() - h.at < 30000 && performance.getEntriesByType("navigation")[0].type === "navigate") p = h.params;
+    } catch (e) { /* ignore */ }
+    if (FIELDS.some(function (k) { return p[k]; })) {
+      selectTab("specify");
+      fillForm(p);
+      runSelect();
+    } else {
+      selectTab("describe");
+      if (q) { els.nlText.value = q; runAssistant(q); }
+    }
+  });
 })();

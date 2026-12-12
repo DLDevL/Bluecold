@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const ai = require("../lib/ai-client");
 const { parseRules, parseRequirements } = require("../lib/nl-parser");
 const { explain, templateExplanation, groundedCheck, facts } = require("../lib/explainer");
-const { selectModel } = require("../lib/selection-engine");
+const { select } = require("../lib/selection-engine");
 
 function withAI(reply, fn) {
   const orig = { enabled: ai.aiEnabled, call: ai.structuredCall };
@@ -48,12 +48,13 @@ test("AI parse: values are used only when they can be traced to the user's text"
   await withAI({ capacity_value: 6, capacity_unit: "kW", sst_c: -10, ambient_c: 38, refrigerant: "R404A", room_temperature_mentioned: false, ambiguities: [] }, async () => {
     const r = await parseRequirements("six kilowatts... actually 6 kW at minus 10 SST, 38 ambient");
     assert.equal(r.source, "ai");
-    assert.deepEqual(r.params, { capacity_kw: 6, sst_c: -10, ambient_c: 38, refrigerant: "R404a" });
+    const { catalogue, capacity_kw, sst_c, ambient_c, refrigerant } = r.params;
+    assert.deepEqual({ catalogue, capacity_kw, sst_c, ambient_c, refrigerant }, { catalogue: "air_cooled", capacity_kw: 6, sst_c: -10, ambient_c: 38, refrigerant: "R404a" });
     assert.deepEqual(r.missing, []);
   });
   // hallucinated ambient (45 is not in the text) is dropped and the user is asked
   await withAI({ capacity_value: 6, capacity_unit: "kW", sst_c: -10, ambient_c: 45, refrigerant: null, room_temperature_mentioned: false, ambiguities: [] }, async () => {
-    const r = await parseRequirements("6 kW at -10 SST");
+    const r = await parseRequirements("air cooled unit, 6 kW at -10 SST");
     assert.equal(r.params.ambient_c, null);
     assert.ok(r.missing.includes("ambient_c"));
   });
@@ -72,7 +73,7 @@ test("AI parse: values are used only when they can be traced to the user's text"
 });
 
 test("explanations use only facts from the selection result", async () => {
-  const res = selectModel({ capacity_kw: 6, sst_c: 2, ambient_c: 30 });
+  const res = await select("air_cooled", { capacity_kw: 6, sst_c: 2, ambient_c: 30 });
   const t = templateExplanation(res);
   assert.match(t, new RegExp(res.recommended.model.replace(/[/.]/g, "\\$&")));
   assert.match(t, /6\.05 kW/);
@@ -94,7 +95,15 @@ test("explanations use only facts from the selection result", async () => {
   });
 });
 
-test("no-match explanation states the required message", () => {
-  const res = selectModel({ capacity_kw: 1000, sst_c: -10, ambient_c: 38 });
-  assert.match(templateExplanation(res), /No suitable model was found in the available BLUECOLD catalogue/);
+test("no-match explanation states the required message", async () => {
+  const res = await select("air_cooled", { capacity_kw: 1000, sst_c: -10, ambient_c: 38 });
+  assert.match(templateExplanation(res), /No suitable model was found in the available BLUECOLD air cooled condensing unit catalogue/);
+});
+
+test("explanations are checked against every catalogue's model numbers", async () => {
+  const res = await select("ammonia_evaporator", { capacity_kw: 50 });
+  const f = facts(res);
+  assert.equal(groundedCheck("871H.2 gives 50.09 kW with 32940 m3/hr.", f), null);
+  assert.match(groundedCheck("871H.9 would also work.", f), /unknown model/);
+  assert.match(groundedCheck("Try BFZ650-M.2 instead.", f), /unknown model/);
 });

@@ -10,9 +10,13 @@
     "build:data": "node tools/build_dataset.js"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "read-excel-file": "^9.3.26"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.4"
   }
 }
